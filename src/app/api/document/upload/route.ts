@@ -21,10 +21,6 @@ export async function POST(request: Request) {
     const formData = await request.formData();
     const file = formData.get("file");
 
-    console.log("File name:", file.name);
-    console.log("File type:", file.type);
-    console.log("File size:", file.size);
-
     if (!(file instanceof File)) {
       return NextResponse.json(
         { success: false, message: "No file uploaded" },
@@ -91,3 +87,4 @@ export async function POST(request: Request) {
     );
   }
 }
+

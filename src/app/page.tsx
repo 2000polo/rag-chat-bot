@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BrainCircuit,
   FileText,
@@ -13,8 +13,6 @@ import {
   Sparkles,
   ArrowUpRight,
   Loader2,
-  CheckCircle2,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,6 +21,16 @@ interface UploadedDocument {
   originalName: string;
   size: number;
   status: string;
+}
+
+interface UploadedDocument {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  status: string;
+  chunkCount: number;
+  createdAt: string;
 }
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -34,9 +42,12 @@ export default function Home() {
 
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadedDocument, setUploadedDocument] =
-    useState<UploadedDocument | null>(null);
+  const [uploadedDocument, setUploadedDocument] = useState<UploadedDocument | null>(null);
 
+  const [documents, setDocuments] = useState<UploadedDocument[]>([]);
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(true);
+
+  // function to upload a file
   const uploadFile = async (file?: File) => {
     if (!file) return;
 
@@ -80,6 +91,8 @@ export default function Home() {
       }
       setUploadedDocument(result.document);
 
+      await fetchDocuments();
+
       toast.success("Document uploaded successfully", {
         description: `${file.name} is ready for processing.`,
       });
@@ -101,6 +114,28 @@ export default function Home() {
     }
   };
 
+
+  // function to fetch documents
+  const fetchDocuments = async () => {
+    try {
+      setIsLoadingDocuments(true);
+  
+      const response = await fetch("/api/document");
+      const result = await response.json();
+  
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Failed to fetch documents");
+      }
+  
+      setDocuments(result.documents);
+    } catch (error) {
+      console.error("Document fetching error:", error);
+      toast.error("Unable to load documents");
+    } finally {
+      setIsLoadingDocuments(false);
+    }
+  };
+
   const handleFileChange = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -119,6 +154,10 @@ export default function Home() {
   const formatFileSize = (bytes: number) => {
     return `${(bytes / 1024).toFixed(1)} KB`;
   };
+
+  useEffect(() => {
+    fetchDocuments();
+  }, []);
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white flex">
@@ -265,38 +304,53 @@ export default function Home() {
           </div>
 
           {/* Uploaded document */}
-          {uploadedDocument && (
-            <div className="mt-6 border border-zinc-800 rounded-xl p-4 flex items-center gap-4">
-              <div className="p-3 bg-violet-500/10 rounded-lg">
-                <FileText className="text-violet-400" size={24} />
-              </div>
+          {/* Document list */}
+          <div className="mt-10">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold text-lg">
+                Your documents
+              </h3>
 
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">
-                  {uploadedDocument.originalName}
-                </p>
-                <p className="text-xs text-zinc-500 mt-1">
-                  {formatFileSize(uploadedDocument.size)}
-                </p>
-                <p className="text-xs text-emerald-400 mt-1">
-                  Uploaded successfully
-                </p>
-              </div>
-
-              <CheckCircle2
-                size={20}
-                className="text-emerald-400"
-              />
-
-              <button
-                onClick={() => setUploadedDocument(null)}
-                className="text-zinc-500 hover:text-white"
-                aria-label="Dismiss uploaded document"
-              >
-                <X size={18} />
-              </button>
+              <span className="text-xs text-zinc-500">
+                {documents.length} documents
+              </span>
             </div>
-          )}
+
+            {isLoadingDocuments ? (
+              <p className="text-sm text-zinc-500">
+                Loading documents...
+              </p>
+            ) : documents.length === 0 ? (
+              <p className="text-sm text-zinc-500">
+                No documents uploaded yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {documents.map((document) => (
+                  <div
+                    key={document.id}
+                    className="flex items-center gap-4 p-4 rounded-xl border border-zinc-800 bg-zinc-900/50"
+                  >
+                    <FileText className="text-violet-400" size={24} />
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">
+                        {document.originalName}
+                      </p>
+
+                      <p className="text-xs text-zinc-500 mt-1">
+                        {(document.size / 1024).toFixed(1)} KB
+                      </p>
+                    </div>
+
+                    <span className="text-xs text-emerald-400 capitalize">
+                      {document.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Supported formats */}
           <div className="grid grid-cols-3 gap-4 mt-6">
