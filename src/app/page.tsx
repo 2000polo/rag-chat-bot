@@ -1,4 +1,7 @@
 
+"use client";
+
+import { useRef, useState } from "react";
 import {
   BrainCircuit,
   FileText,
@@ -9,9 +12,114 @@ import {
   Upload,
   Sparkles,
   ArrowUpRight,
+  Loader2,
+  CheckCircle2,
+  X,
 } from "lucide-react";
+import { toast } from "sonner";
+
+interface UploadedDocument {
+  id: string;
+  originalName: string;
+  size: number;
+  status: string;
+}
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+const ALLOWED_EXTENSIONS = ["pdf", "docx", "txt"];
 
 export default function Home() {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [isUploading, setIsUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadedDocument, setUploadedDocument] =
+    useState<UploadedDocument | null>(null);
+
+  const uploadFile = async (file?: File) => {
+    if (!file) return;
+
+    const extension = file.name.split(".").pop()?.toLowerCase();
+
+    if (!extension || !ALLOWED_EXTENSIONS.includes(extension)) {
+      toast.error("Unsupported file format", {
+        description: "Please select a PDF, DOCX or TXT file.",
+      });
+      return;
+    }
+
+    if (file.size === 0 || file.size > MAX_FILE_SIZE) {
+      toast.error("Invalid file size", {
+        description: "File must be between 1 byte and 10 MB.",
+      });
+      return;
+    }
+
+    setIsUploading(true);
+    setUploadedDocument(null);
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const response = await fetch("/api/document/upload", {
+        method: "POST",
+        body: formData
+      });
+
+      const result = await response.json();
+
+      console.log("Upload API status:", response.status);
+      console.log("Upload API response:", result);
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || `Upload failed (${response.status})`
+        );
+      }
+      setUploadedDocument(result.document);
+
+      toast.success("Document uploaded successfully", {
+        description: `${file.name} is ready for processing.`,
+      });
+    } catch (error) {
+      console.error("Upload error:", error);
+
+      toast.error("Upload failed", {
+        description:
+          error instanceof Error
+            ? error.message
+            : "Something went wrong.",
+      });
+    } finally {
+      setIsUploading(false);
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleFileChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    uploadFile(event.target.files?.[0]);
+  };
+
+  const handleDrop = (
+    event: React.DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+    setIsDragging(false);
+
+    uploadFile(event.dataTransfer.files?.[0]);
+  };
+
+  const formatFileSize = (bytes: number) => {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  };
+
   return (
     <main className="min-h-screen bg-[#09090b] text-white flex">
       {/* Sidebar */}
@@ -66,14 +174,18 @@ export default function Home() {
             </h1>
           </div>
 
-          <button className="flex items-center gap-2 bg-white text-black px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-zinc-200">
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            className="flex items-center gap-2 bg-white text-black px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-zinc-200 disabled:opacity-50"
+          >
             <Plus size={17} />
             Upload document
           </button>
         </header>
 
-        {/* Welcome section */}
         <div className="max-w-3xl mx-auto mt-16">
+          {/* Welcome section */}
           <div className="text-center mb-10">
             <div className="inline-flex p-4 rounded-2xl bg-violet-500/10 text-violet-400 mb-5">
               <Sparkles size={32} />
@@ -90,24 +202,101 @@ export default function Home() {
             </p>
           </div>
 
+          {/* Hidden file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+
           {/* Upload area */}
-          <div className="border border-dashed border-zinc-700 rounded-2xl p-10 text-center bg-zinc-900/50 hover:border-violet-500 transition-colors">
+          <div
+            onDragOver={(event) => {
+              event.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`border border-dashed rounded-2xl p-10 text-center bg-zinc-900/50 transition-colors ${
+              isDragging
+                ? "border-violet-500 bg-violet-500/10"
+                : "border-zinc-700 hover:border-violet-500"
+            }`}
+          >
             <div className="inline-flex p-4 bg-zinc-800 rounded-xl mb-4">
-              <Upload size={26} className="text-violet-400" />
+              {isUploading ? (
+                <Loader2
+                  size={26}
+                  className="text-violet-400 animate-spin"
+                />
+              ) : (
+                <Upload
+                  size={26}
+                  className="text-violet-400"
+                />
+              )}
             </div>
 
             <h3 className="font-medium mb-2">
-              Upload your first document
+              {isUploading
+                ? "Uploading your document..."
+                : "Upload your document"}
             </h3>
 
             <p className="text-sm text-zinc-500 mb-5">
-              PDF, DOCX or TXT files
+              {isUploading
+                ? "Please wait while we process your file."
+                : "Drag and drop your file here, or browse"}
             </p>
 
-            <button className="bg-violet-600 hover:bg-violet-500 px-5 py-2.5 rounded-lg text-sm font-medium">
-              Choose a file
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              className="bg-violet-600 hover:bg-violet-500 px-5 py-2.5 rounded-lg text-sm font-medium disabled:opacity-50"
+            >
+              {isUploading ? "Uploading..." : "Choose a file"}
             </button>
+
+            <p className="text-xs text-zinc-600 mt-4">
+              Maximum file size: 10 MB
+            </p>
           </div>
+
+          {/* Uploaded document */}
+          {uploadedDocument && (
+            <div className="mt-6 border border-zinc-800 rounded-xl p-4 flex items-center gap-4">
+              <div className="p-3 bg-violet-500/10 rounded-lg">
+                <FileText className="text-violet-400" size={24} />
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium truncate">
+                  {uploadedDocument.originalName}
+                </p>
+                <p className="text-xs text-zinc-500 mt-1">
+                  {formatFileSize(uploadedDocument.size)}
+                </p>
+                <p className="text-xs text-emerald-400 mt-1">
+                  Uploaded successfully
+                </p>
+              </div>
+
+              <CheckCircle2
+                size={20}
+                className="text-emerald-400"
+              />
+
+              <button
+                onClick={() => setUploadedDocument(null)}
+                className="text-zinc-500 hover:text-white"
+                aria-label="Dismiss uploaded document"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          )}
 
           {/* Supported formats */}
           <div className="grid grid-cols-3 gap-4 mt-6">
@@ -136,7 +325,9 @@ export default function Home() {
         </div>
 
         <footer className="mt-20 border-t border-zinc-800 pt-6 flex justify-between text-xs text-zinc-600">
-          <span>DocTalk AI · Your personal knowledge assistant</span>
+          <span>
+            DocTalk AI · Your personal knowledge assistant
+          </span>
           <span className="flex items-center gap-1">
             Powered by AI <ArrowUpRight size={13} />
           </span>
