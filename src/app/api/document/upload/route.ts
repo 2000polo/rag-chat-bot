@@ -50,6 +50,8 @@ export async function POST(request: Request) {
 
     const extractedText = await extractText(file);
 
+    console.log("Extracted text:", extractedText);
+
     if (!extractedText.trim()) {
       return NextResponse.json(
         { success: false, message: "No readable text found in document" },
@@ -60,11 +62,12 @@ export async function POST(request: Request) {
     await connectDB();
 
     const document = await Document.create({
-      filename: randomUUID(),
-      originalName: file.name,
-      mimeType: file.type,
-      size: file.size,
-      status: "uploaded",
+        filename: randomUUID(),
+        originalName: file.name,
+        mimeType: file.type,
+        size: file.size,
+        extractedText: extractedText,
+        status: "uploaded",
     });
 
     return NextResponse.json({

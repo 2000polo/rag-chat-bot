@@ -13,6 +13,10 @@ const DocumentSchema = new Schema(
       default: "uploaded",
     },
     chunkCount: { type: Number, default: 0 },
+    extractedText: {
+        type: String,
+        default: "",
+    },
   },
   { timestamps: true }
 );
