@@ -7,6 +7,10 @@ export async function GET() {
   try {
     await connectDB();
 
+    // - .select() — Retrieves only the fields we need.
+    // - .sort({ createdAt: -1 }) — Shows newest documents first.
+    // - .lean() — Returns plain JavaScript objects instead of full Mongoose documents, which is useful for read-only queries.
+
     const documents = await Document.find()
       .select(
         "originalName mimeType size status chunkCount createdAt"

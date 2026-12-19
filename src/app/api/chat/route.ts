@@ -8,6 +8,8 @@ import mongoose from "mongoose";
 import Chat from "@/models/Chat";
 import { connectDB } from "@/lib/db";
 
+import "@/models/Document";
+
 export async function POST(request: NextRequest) {
   try {
     const { question, documentId } = await request.json();
@@ -100,51 +102,73 @@ export async function POST(request: NextRequest) {
   }
 }
 
-
 export async function GET(request: NextRequest) {
     try {
-        const documentId = request.nextUrl.searchParams.get("documentId");
+        const documentId =
+            request.nextUrl.searchParams.get("documentId");
     
+        // Validate document ID only when supplied
         if (
-            !documentId || !mongoose.Types.ObjectId.isValid(documentId)
+            documentId &&
+            !mongoose.Types.ObjectId.isValid(documentId)
         ) {
             return NextResponse.json(
-                {
-                    success: false,
-                    message: "Valid document ID is required",
-                },
-                { status: 400 }
+            {
+                success: false,
+                message: "Invalid document ID",
+            },
+            { status: 400 }
             );
         }
     
         await connectDB();
     
-        const chats = await Chat.find({ documentId })
-            .select("_id title documentId createdAt updatedAt")
-            .sort({ updatedAt: -1 })
+        // Optional document filter
+        const filter = documentId
+            ? { documentId }
+            : {};
+    
+        // Fetch conversations and their document details
+        const chats = await Chat.find(filter)
+            .populate({
+                path: "documentId",
+                select: "originalName",
+            })
+            .sort({ updatedAt: -1, _id: -1 })
             .lean();
     
-        return NextResponse.json({
-                success: true,
-                totalChats: chats.length,
-                chats: chats.map((chat) => ({
+        const formattedChats = chats.map((chat) => {
+            const document = chat.documentId as unknown as {
+            _id: mongoose.Types.ObjectId;
+            originalName: string;
+            } | null;
+    
+            return {
                 id: chat._id.toString(),
                 title: chat.title,
-                documentId: chat.documentId.toString(),
+                documentId: document?._id.toString() ?? "",
+                documentName:
+                    document?.originalName ?? "Unknown document",
                 createdAt: chat.createdAt,
                 updatedAt: chat.updatedAt,
-            })),
+            };
+        });
+    
+        return NextResponse.json({
+            success: true,
+            totalChats: formattedChats.length,
+            chats: formattedChats,
         });
     } catch (error) {
-      console.error("Chat history fetching failed:", error);
-  
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Failed to fetch chat history",
-        },
-        { status: 500 }
-      );
+        console.error("Chat history fetching failed:", error);
+    
+        return NextResponse.json(
+            {
+                success: false,
+                message: "Failed to fetch chat history",
+            },
+            { status: 500 }
+        );
     }
 }
   

@@ -22,6 +22,7 @@ import {
 } from "next/navigation";
 
 import ChatSidebar, { type ChatSummary } from "./ChatSidebar";
+import AppNavigation from "@/components/AppNavigation";
   
 type Source = {
     source: number;
@@ -155,6 +156,7 @@ export default function ChatContent() {
                 const newChat: ChatSummary = {
                     id: createData.chat.id,
                     documentId: createData.chat.documentId,
+                    documentName: createData.chat.documentName,
                     title: createData.chat.title,
                     createdAt: createData.chat.createdAt,
                     updatedAt: createData.chat.createdAt,
@@ -284,12 +286,31 @@ export default function ChatContent() {
     }
       
     function handleSelectChat(selectedChatId: string) {
+        const selectedChat = chats.find(
+          (chat) => chat.id === selectedChatId
+        );
+      
+        if (!selectedChat) {
+          toast.error("Conversation not found");
+          return;
+        }
+      
+        if (!selectedChat.documentId) {
+          toast.error("Associated document could not be found");
+          return;
+        }
+      
         setIsSidebarOpen(false);
       
-        if (selectedChatId === existingChatId) return;
+        if (
+          selectedChatId === existingChatId &&
+          selectedChat.documentId === documentId
+        ) {
+          return;
+        }
       
         router.push(
-          `/chat/${documentId}?chatId=${selectedChatId}`,
+          `/chat/${selectedChat.documentId}?chatId=${selectedChatId}`,
           { scroll: false }
         );
     }
@@ -387,7 +408,7 @@ export default function ChatContent() {
               ? error.message
               : "Failed to delete conversation"
           );
-          
+
           throw error;
         }
     }
@@ -469,7 +490,7 @@ export default function ChatContent() {
             setIsChatsLoading(true);
       
             const response = await fetch(
-              `/api/chat?documentId=${encodeURIComponent(documentId)}`,
+              `/api/chat`,
               { signal: controller.signal }
             );
       
@@ -502,7 +523,9 @@ export default function ChatContent() {
     }, [documentId]);
 
     return (
-        <main className="flex h-dvh overflow-hidden bg-[#09090b] text-white">
+        <main className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-white md:flex-row">
+            
+            <AppNavigation />
             
             {/* Mobile sidebar overlay */}
             {isSidebarOpen && (

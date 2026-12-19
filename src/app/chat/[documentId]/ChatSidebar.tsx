@@ -20,9 +20,10 @@ export type ChatSummary = {
     id: string;
     title: string;
     documentId: string;
+    documentName: string;
     createdAt: string;
     updatedAt: string;
-};
+  };
 
 interface ChatSidebarProps {
     chats: ChatSummary[];
@@ -88,9 +89,14 @@ export default function ChatSidebar({
     const [chatPendingDeletion, setChatPendingDeletion] = useState<ChatSummary | null>(null);
     const [isDeletingChat, setIsDeletingChat] = useState(false);
 
-    const filteredChats = chats.filter((chat) =>
-        chat.title.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const filteredChats = chats.filter((chat) => {
+        const query = searchQuery.toLowerCase().trim();
+      
+        return (
+          chat.title.toLowerCase().includes(query) ||
+          chat.documentName.toLowerCase().includes(query)
+        );
+    });
 
     const groupLabels: ChatGroupLabel[] = [
         "Today",
@@ -326,11 +332,22 @@ export default function ChatSidebar({
                                                             {chat.title}
                                                             </p>
                                         
-                                                            <p className="mt-1 text-xs text-zinc-600">
-                                                            {new Date(
-                                                                chat.updatedAt
-                                                            ).toLocaleDateString()}
-                                                            </p>
+                                                            <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                                                                <span className="truncate text-xs text-violet-400/80">
+                                                                    {chat.documentName}
+                                                                </span>
+
+                                                                <span className="shrink-0 text-zinc-600">·</span>
+
+                                                                <span className="shrink-0 text-xs text-zinc-600">
+                                                                    {getChatGroup(chat.updatedAt) === "Today"
+                                                                    ? new Date(chat.updatedAt).toLocaleTimeString([], {
+                                                                        hour: "2-digit",
+                                                                        minute: "2-digit",
+                                                                        })
+                                                                    : new Date(chat.updatedAt).toLocaleDateString()}
+                                                                </span>
+                                                            </div>
                                                         </div>
                                                         </button>
                                         
