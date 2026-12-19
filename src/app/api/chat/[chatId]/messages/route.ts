@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
-import {connectDB} from "@/lib/db";
+import { connectDB } from "@/lib/db";
 import Chat from "@/models/Chat";
 import Message from "@/models/Messages";
 
@@ -125,6 +125,12 @@ export async function POST(
       content: content.trim(),
       sources: role === "assistant" ? sources ?? [] : [],
     });
+
+    await Chat.findByIdAndUpdate(
+        chatId,
+        { $set: { updatedAt: message.createdAt } },
+        { timestamps: false }
+    );
 
     return NextResponse.json(
       {

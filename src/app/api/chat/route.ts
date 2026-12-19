@@ -4,6 +4,10 @@ import { generateEmbedding } from "@/lib/embeddings";
 import { generateAnswer } from "@/lib/generate-answer";
 import { supabase } from "@/lib/supabase";
 
+import mongoose from "mongoose";
+import Chat from "@/models/Chat";
+import { connectDB } from "@/lib/db";
+
 export async function POST(request: NextRequest) {
   try {
     const { question, documentId } = await request.json();
@@ -95,3 +99,52 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+
+export async function GET(request: NextRequest) {
+    try {
+        const documentId = request.nextUrl.searchParams.get("documentId");
+    
+        if (
+            !documentId || !mongoose.Types.ObjectId.isValid(documentId)
+        ) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    message: "Valid document ID is required",
+                },
+                { status: 400 }
+            );
+        }
+    
+        await connectDB();
+    
+        const chats = await Chat.find({ documentId })
+            .select("_id title documentId createdAt updatedAt")
+            .sort({ updatedAt: -1 })
+            .lean();
+    
+        return NextResponse.json({
+                success: true,
+                totalChats: chats.length,
+                chats: chats.map((chat) => ({
+                id: chat._id.toString(),
+                title: chat.title,
+                documentId: chat.documentId.toString(),
+                createdAt: chat.createdAt,
+                updatedAt: chat.updatedAt,
+            })),
+        });
+    } catch (error) {
+      console.error("Chat history fetching failed:", error);
+  
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Failed to fetch chat history",
+        },
+        { status: 500 }
+      );
+    }
+}
+  
