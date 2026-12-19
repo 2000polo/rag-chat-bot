@@ -6,6 +6,8 @@ import { connectDB } from "@/lib/db";
 import Document from "@/models/Document";
 import { extractText } from "@/lib/document-parser";
 
+import { processDocument } from "@/lib/process-document";
+
 // export const runtime = "nodejs";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -70,17 +72,27 @@ export async function POST(request: Request) {
         status: "uploaded",
     });
 
-    return NextResponse.json({
-      success: true,
-      message: "Document uploaded and processed successfully",
-      document: {
-        id: document._id,
-        originalName: document.originalName,
-        size: document.size,
-        status: document.status,
-      },
-      extractedTextLength: extractedText.length,
-    });
+    const processingResult = await processDocument(
+        document._id.toString()
+    );
+
+    return NextResponse.json(
+        {
+          success: true,
+          message: "Document uploaded and processed successfully",
+          document: {
+            id: document._id.toString(),
+            originalName: document.originalName,
+            size: document.size,
+            status: "ready",
+            chunkCount: processingResult.totalChunks,
+          },
+          extractedTextLength: extractedText.length,
+          processing: processingResult,
+        },
+        { status: 201 }
+    );
+    
   } catch (error) {
     console.error("Document upload failed:", error);
 

@@ -4,7 +4,6 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
 import {
     FileText,
     Send,
@@ -13,8 +12,13 @@ import {
     Bot,
     ChevronDown,
     ChevronUp,
-    ExternalLink,
-  } from "lucide-react";
+} from "lucide-react";
+import {
+    useParams,
+    useSearchParams,
+    useRouter,
+} from "next/navigation";
+  
 
 type Source = {
     source: number;
@@ -38,12 +42,22 @@ export default function ChatContent() {
     const [isLoading, setIsLoading] = useState(false);
     const [expandedSources, setExpandedSources] = useState< Record<string, boolean> >({});
 
+    const router = useRouter();
+
     const params = useParams();
     const documentId = params.documentId as string;
 
     const [question, setQuestion] = useState("");
 
     const messagesEndRef = useRef<HTMLDivElement>(null);    
+
+    const searchParams = useSearchParams();
+
+    const existingChatId = searchParams.get("chatId");
+
+    const [chatId, setChatId] = useState<string | null>(existingChatId);
+
+    const [isHistoryLoading, setIsHistoryLoading] = useState(Boolean(existingChatId));
 
     // This lets each AI response independently expand or collapse its sources.
     function toggleSources(messageId: string) {
@@ -53,65 +67,191 @@ export default function ChatContent() {
         }));
     }
 
-    async function handleSendMessage() {
-        const trimmedQuestion = question.trim();
-      
-        if (!trimmedQuestion || isLoading) return;
-      
-        const userMessage: Message = {
-          id: crypto.randomUUID(),
-          role: "user",
-          content: trimmedQuestion,
-        };
-      
-        setMessages((prev) => [...prev, userMessage]);
-        setQuestion("");
-        setIsLoading(true);
-      
-        try {
-          const response = await fetch("/api/chat", {
+    async function saveMessage(
+        activeChatId: string,
+        payload: {
+          role: "user" | "assistant";
+          content: string;
+          sources?: Source[];
+        }
+      ): Promise<string> {
+        const response = await fetch(
+          `/api/chat/${activeChatId}/messages`,
+          {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({
-              question: trimmedQuestion,
-              documentId,
-            }),
-          });
-      
-          const data = await response.json();
-      
-          if (!response.ok || !data.success) {
-            throw new Error(data.message || "Failed to generate answer");
+            body: JSON.stringify(payload),
           }
+        );
       
-          const assistantMessage: Message = {
+        const data = await response.json();
+      
+        if (!response.ok || !data.success || !data.data?.id) {
+          throw new Error(
+            data.message || "Failed to save message"
+          );
+        }
+      
+        return data.data.id;
+    }
+
+    
+    async function handleSendMessage() {
+        const trimmedQuestion = question.trim();
+    
+        if (!trimmedQuestion || isLoading || isHistoryLoading) {
+            return;
+        }
+    
+        const userMessage: Message = {
             id: crypto.randomUUID(),
-            role: "assistant",
-            content: data.answer,
-            sources: data.sources || [],
-          };
-      
-          setMessages((prev) => [...prev, assistantMessage]);
+            role: "user",
+            content: trimmedQuestion,
+        };
+    
+        setMessages((prev) => [...prev, userMessage]);
+        setQuestion("");
+        setIsLoading(true);
+    
+        let activeChatId = chatId;
+    
+        try {
+            // 1. Create a new chat if one doesn't exist
+            if (!activeChatId) {
+                const createResponse = await fetch("/api/chat/create", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        documentId,
+                        title: trimmedQuestion.slice(0, 60),
+                    }),
+                });
+        
+                const createData = await createResponse.json();
+        
+                if (
+                !createResponse.ok ||
+                    !createData.success ||
+                    !createData.chat?.id
+                ) {
+                    throw new Error(
+                        createData.message || "Failed to create chat"
+                    );
+                }
+        
+                activeChatId = createData.chat.id;
+                setChatId(activeChatId);
+            }
+        
+            // 2. Save the user's question
+            const savedUserId = await saveMessage(activeChatId, {
+                role: "user",
+                content: trimmedQuestion,
+            });
+        
+            // Replace temporary ID with MongoDB ID
+            setMessages((prev) =>
+                prev.map((message) =>
+                    message.id === userMessage.id
+                    ? { ...message, id: savedUserId }
+                    : message
+                )
+            );
+        
+            // 3. Update URL for newly created conversations
+            if (!existingChatId) {
+                router.replace(
+                `/chat/${documentId}?chatId=${activeChatId}`,
+                { scroll: false }
+                );
+            }
+        
+            // 4. Generate the RAG response
+            const chatResponse = await fetch("/api/chat", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                question: trimmedQuestion,
+                    documentId,
+                }),
+            });
+        
+            const chatData = await chatResponse.json();
+        
+            if (!chatResponse.ok || !chatData.success) {
+                throw new Error(
+                    chatData.message || "Failed to generate answer"
+                );
+            }
+        
+            // 5. Create the assistant message
+            const assistantMessage: Message = {
+                id: crypto.randomUUID(),
+                role: "assistant",
+                content: chatData.answer,
+                sources: chatData.sources || [],
+            };
+        
+            setMessages((prev) => [...prev, assistantMessage]);
+        
+            // 6. Save the assistant response and citations
+            try {
+                const savedAssistantId = await saveMessage(activeChatId, {
+                    role: "assistant",
+                    content: chatData.answer,
+                    sources: chatData.sources || [],
+                });
+        
+                // Replace temporary ID with MongoDB ID
+                setMessages((prev) =>
+                prev.map((message) =>
+                    message.id === assistantMessage.id
+                    ? { ...message, id: savedAssistantId }
+                    : message
+                )
+                );
+            } catch (saveError) {
+                console.error("Assistant message saving failed:", saveError);
+        
+                // Keep the generated answer visible even if saving fails
+                setMessages((prev) =>
+                prev.map((message) =>
+                    message.id === assistantMessage.id
+                    ? {
+                        ...message,
+                        content:
+                            message.content +
+                            "\n\n*Note: This response could not be saved to chat history.*",
+                        }
+                    : message
+                )
+                );
+            }
         } catch (error) {
-          console.error("Chat request failed:", error);
-      
-          setMessages((prev) => [
+        console.error("Chat request failed:", error);
+    
+        setMessages((prev) => [
             ...prev,
             {
-              id: crypto.randomUUID(),
-              role: "assistant",
-              content:
+            id: crypto.randomUUID(),
+            role: "assistant",
+            content:
                 error instanceof Error
-                  ? `Sorry, ${error.message}`
-                  : "Something went wrong. Please try again.",
+                ? `Sorry, ${error.message}`
+                : "Something went wrong. Please try again.",
             },
-          ]);
+        ]);
         } finally {
-          setIsLoading(false);
+        setIsLoading(false);
         }
     }
+  
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({
@@ -119,6 +259,67 @@ export default function ChatContent() {
           block: "end",
         });
     }, [messages, isLoading]);
+
+    useEffect(() => {
+        if (!existingChatId) {
+            setChatId(null);
+            return;
+        }
+      
+        let cancelled = false;
+      
+        async function loadChatHistory() {
+          try {
+            setIsHistoryLoading(true);
+      
+            const response = await fetch(
+              `/api/chat/${existingChatId}/messages`
+            );
+      
+            const data = await response.json();
+      
+            if (!response.ok || !data.success) {
+              throw new Error(
+                data.message || "Failed to load conversation"
+              );
+            }
+      
+            // Ensure the conversation belongs to this document
+            if (data.chat.documentId !== documentId) {
+              throw new Error(
+                "This conversation does not belong to this document"
+              );
+            }
+      
+            if (cancelled) return;
+      
+            setChatId(data.chat.id);
+      
+            setMessages(
+                data.messages.map((message: Message) => ({
+                    id: message.id,
+                    role: message.role,
+                    content: message.content,
+                    sources: message.sources ?? [],
+                }))
+            );
+          } catch (error) {
+            if (!cancelled) {
+                console.error("Chat history loading failed:", error);
+            }
+          } finally {
+            if (!cancelled) {
+                setIsHistoryLoading(false);
+            }
+          }
+        }
+      
+        loadChatHistory();
+      
+        return () => {
+          cancelled = true;
+        };
+    }, [existingChatId, documentId]);
 
     return (
         <main className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-white">
@@ -144,7 +345,7 @@ export default function ChatContent() {
                 <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
 
                     {/* Welcome screen */}
-                    {messages.length === 0 && (
+                    {messages.length === 0 && !isHistoryLoading && (
                     <div className="flex flex-col items-center justify-center py-16 text-center">
                         <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/10">
                         <Sparkles size={28} className="text-violet-400" />
@@ -175,6 +376,12 @@ export default function ChatContent() {
                         ))}
                         </div>
                     </div>
+                    )}
+
+                    { isHistoryLoading && (
+                        <div className="py-10 text-center text-sm text-zinc-500">
+                            Loading conversation...
+                        </div>
                     )}
 
                     {/* Conversation messages */}
