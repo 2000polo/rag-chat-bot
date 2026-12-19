@@ -544,8 +544,6 @@ export default function DocumentsPage() {
                 </div>
                 )}
             </main>
-
         </div>
-        
     );
 }

@@ -196,7 +196,7 @@ export default function ChatSidebar({
                 </button>
             </div>
 
-            <div className="px-3 pb-3">
+            <div className="px-4 pb-8">
                 <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3">
                     <Search size={16} className="shrink-0 text-zinc-500" />
 
@@ -221,8 +221,8 @@ export default function ChatSidebar({
             </div>
 
             {/* Conversation history */}
-            <div className="min-h-0 flex-1 overflow-y-auto hide-scrollbar px-3 pb-4">
-                <div className="mb-3 flex items-center gap-2 px-2 text-xs font-medium uppercase tracking-wider text-zinc-500">
+            <div className="min-h-0 flex-1 overflow-y-auto hide-scrollbar px-2 pb-4">
+                <div className="mb-3 flex items-center gap-2 px-3 text-xs font-medium uppercase tracking-wider text-zinc-500">
                     <Clock3 size={13} />
                     Recent conversations
                 </div>
@@ -250,7 +250,7 @@ export default function ChatSidebar({
                             { 
                                 groupedChats.map((group) => (
                                 <section key={group.label}>
-                                    <h3 className="mb-2 px-2 text-xs font-medium text-zinc-500">
+                                    <h3 className="mb-1 px-3 text-xs font-medium text-zinc-500">
                                         {group.label}
                                     </h3>
                                     
@@ -316,23 +316,23 @@ export default function ChatSidebar({
                                                         onClick={() => onSelectChat(chat.id)}
                                                         title={chat.title}
                                                         aria-current={isActive ? "page" : undefined}
-                                                        className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-2 py-2 text-left"
+                                                        className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-2 py-1 text-left"
                                                         >
-                                                        <MessageSquare
+                                                        {/* <MessageSquare
                                                             size={16}
                                                             className={`mt-0.5 shrink-0 ${
                                                             isActive
                                                                 ? "text-violet-400"
                                                                 : "text-zinc-500"
                                                             }`}
-                                                        />
+                                                        /> */}
                                         
                                                         <div className="min-w-0 flex-1">
                                                             <p className="truncate text-sm font-medium text-zinc-200">
                                                             {chat.title}
                                                             </p>
                                         
-                                                            <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                                                            <div className=" flex min-w-0 items-center gap-1.5">
                                                                 <span className="truncate text-xs text-violet-400/80">
                                                                     {chat.documentName}
                                                                 </span>
@@ -359,7 +359,7 @@ export default function ChatSidebar({
                                                                     current === chat.id ? null : chat.id
                                                                 )
                                                             }
-                                                            className="rounded-lg p-2 text-zinc-500 opacity-100 transition hover:bg-white/10 hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+                                                            className="rounded-lg p-2 mr-1 text-zinc-500 opacity-100 transition hover:bg-white/10 hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
                                                             aria-label="Conversation options"
                                                             aria-expanded={openMenuChatId === chat.id}
                                                         >
