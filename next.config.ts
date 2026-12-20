@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   serverExternalPackages: ["pdf-parse"],
+  allowedDevOrigins: ['10.218.229.131'],
   turbopack: {
     rules: {
       "*.css": {

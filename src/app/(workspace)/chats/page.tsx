@@ -96,7 +96,7 @@ export default function ChatsPage() {
         bg-[#09090b] text-white
         md:flex-row"
     >
-      <AppNavigation />
+      {/* <AppNavigation /> */}
       
       <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="w-full px-5 py-8 sm:px-8 lg:px-10">

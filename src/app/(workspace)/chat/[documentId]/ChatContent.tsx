@@ -13,7 +13,6 @@ import {
     Bot,
     ChevronDown,
     ChevronUp,
-    Menu
 } from "lucide-react";
 import {
     useParams,
@@ -22,7 +21,7 @@ import {
 } from "next/navigation";
 
 import ChatSidebar, { type ChatSummary } from "./ChatSidebar";
-import AppNavigation from "@/components/AppNavigation";
+import ChatHeader from "@/components/ChatHeader";
   
 type Source = {
     source: number;
@@ -525,7 +524,7 @@ export default function ChatContent() {
     return (
         <main className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-white md:flex-row">
             
-            <AppNavigation />
+            {/* <AppNavigation /> */}
             
             {/* Mobile sidebar overlay */}
             {isSidebarOpen && (
@@ -552,7 +551,7 @@ export default function ChatContent() {
             {/* Main chat panel */}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 {/* Header */}
-                <header className="sticky top-0 z-20 flex h-16 min-h-16 shrink-0 items-center justify-between border-b border-white/10 bg-[#09090b] px-6">
+                {/* <header className="sticky top-0 z-20 flex h-16 min-h-16 shrink-0 items-center justify-between border-b border-white/10 bg-[#09090b] px-6">
                     <div className="flex items-center gap-3">
                     <Sparkles className="text-violet-400" size={22} />
                     <button
@@ -571,7 +570,15 @@ export default function ChatContent() {
                         Selected document
                     </span>
                     </div>
-                </header>
+                </header> */}
+                <ChatHeader
+                    documentName={
+                        chats.find(
+                            (chat) => chat.id === (chatId ?? existingChatId)
+                        )?.documentName
+                    }
+                    onMenuClick={() => setIsSidebarOpen(true)}
+                />
 
                 {/* Chat area */}
                 <section className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-8 hide-scrollbar">

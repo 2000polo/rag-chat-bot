@@ -197,7 +197,7 @@ export default function DocumentsPage() {
             md:flex-row
         ">
 
-            <AppNavigation />
+            {/* <AppNavigation /> */}
 
             <main className="h-full min-h-0 min-w-0
                 w-full flex-1
