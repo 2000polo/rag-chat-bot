@@ -1,17 +1,55 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/db";
+import { createClient } from "@/lib/supabase/server";
+
 import Chat from "@/models/Chat";
 import Message from "@/models/Messages";
+import "@/models/Document";
+
+import Document from "@/models/Document";
 
 type RouteContext = {
   params: Promise<{ chatId: string }>;
 };
 
-async function validateChatId(chatId: string) {
+async function authenticateUser() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
+    return null;
+  }
+
+  return user;
+}
+
+function isValidChatId(chatId: string) {
   return mongoose.Types.ObjectId.isValid(chatId);
+}
+
+// Verify that the chat belongs to a document owned by this user.
+async function getOwnedChat(chatId: string, userId: string) {
+  const chat = await Chat.findById(chatId);
+
+  if (!chat) {
+    return null;
+  }
+
+  const document = await Document.findOne({
+    _id: chat.documentId,
+    userId,
+  }).select("_id");
+
+  if (!document) {
+    return null;
+  }
+
+  return chat;
 }
 
 // Rename conversation
@@ -20,9 +58,18 @@ export async function PATCH(
   { params }: RouteContext
 ) {
   try {
+    const user = await authenticateUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { chatId } = await params;
 
-    if (!(await validateChatId(chatId))) {
+    if (!isValidChatId(chatId)) {
       return NextResponse.json(
         { success: false, message: "Invalid chat ID" },
         { status: 400 }
@@ -61,13 +108,22 @@ export async function PATCH(
 
     await connectDB();
 
-    const chat = await Chat.findByIdAndUpdate(
-      chatId,
+    const chat = await getOwnedChat(chatId, user.id);
+
+    if (!chat) {
+      return NextResponse.json(
+        { success: false, message: "Chat not found" },
+        { status: 404 }
+      );
+    }
+
+    const updatedChat = await Chat.findOneAndUpdate(
+      { _id: chat._id },
       { $set: { title: title.trim() } },
       { new: true, runValidators: true }
     ).select("_id title documentId createdAt updatedAt");
 
-    if (!chat) {
+    if (!updatedChat) {
       return NextResponse.json(
         { success: false, message: "Chat not found" },
         { status: 404 }
@@ -78,11 +134,11 @@ export async function PATCH(
       success: true,
       message: "Conversation renamed successfully",
       chat: {
-        id: chat._id.toString(),
-        title: chat.title,
-        documentId: chat.documentId.toString(),
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
+        id: updatedChat._id.toString(),
+        title: updatedChat.title,
+        documentId: updatedChat.documentId.toString(),
+        createdAt: updatedChat.createdAt,
+        updatedAt: updatedChat.updatedAt,
       },
     });
   } catch (error) {
@@ -101,9 +157,18 @@ export async function DELETE(
   { params }: RouteContext
 ) {
   try {
+    const user = await authenticateUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { chatId } = await params;
 
-    if (!(await validateChatId(chatId))) {
+    if (!isValidChatId(chatId)) {
       return NextResponse.json(
         { success: false, message: "Invalid chat ID" },
         { status: 400 }
@@ -120,19 +185,32 @@ export async function DELETE(
       await session.withTransaction(async () => {
         const chat = await Chat.findById(chatId).session(session);
 
-        if (!chat) return;
+        if (!chat) {
+          return;
+        }
+
+        const document = await Document.findOne({
+          _id: chat.documentId,
+          userId: user.id,
+        })
+          .select("_id")
+          .session(session);
+
+        if (!document) {
+          return;
+        }
 
         await Message.deleteMany(
           { chatId: chat._id },
           { session }
         );
 
-        await Chat.deleteOne(
+        const result = await Chat.deleteOne(
           { _id: chat._id },
           { session }
         );
 
-        deleted = true;
+        deleted = result.deletedCount === 1;
       });
     } finally {
       await session.endSession();

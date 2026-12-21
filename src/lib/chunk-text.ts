@@ -15,9 +15,25 @@ const splitter = new RecursiveCharacterTextSplitter({
 export async function splitText(text: string) {
   const chunks = await splitter.createDocuments([text]);
 
-  return chunks.map((chunk, index) => ({
-    index,
-    content: chunk.pageContent,
-    startIndex: chunk.metadata.startIndex,
-  }));
+  return chunks
+    .map((chunk, index) => ({
+      index,
+      content: chunk.pageContent.trim(),
+      startIndex: chunk.metadata.startIndex,
+    }))
+    .filter((chunk) => {
+      if (!chunk.content) return false;
+
+      // Exclude page markers such as "-- 1 of 2 --"
+      if (/^[-–—\s\d]+of[-–—\s\d]+$/i.test(chunk.content)) {
+        return false;
+      }
+
+      // Exclude chunks containing only separators and numbers
+      if (/^[-–—\s\d]+$/.test(chunk.content)) {
+        return false;
+      }
+
+      return true;
+    });
 }

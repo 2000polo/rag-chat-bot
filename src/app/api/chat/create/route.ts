@@ -1,13 +1,33 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/db";
+import { createClient } from "@/lib/supabase/server";
+
 import Document from "@/models/Document";
 import Chat from "@/models/Chat";
 
 export async function POST(request: NextRequest) {
   try {
-    const { documentId, title } = await request.json();
+    // Authenticate user
+    const authClient = await createClient();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await authClient.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    // Parse request
+    const body = await request.json();
+    const { documentId, title } = body;
 
     // Validate document ID
     if (
@@ -34,8 +54,11 @@ export async function POST(request: NextRequest) {
 
     await connectDB();
 
-    // Check whether the document exists
-    const document = await Document.findById(documentId)
+    // Verify document ownership
+    const document = await Document.findOne({
+      _id: documentId,
+      userId: user.id,
+    })
       .select("originalName")
       .lean();
 
@@ -46,7 +69,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create a new conversation
+    // Create conversation
     const chat = await Chat.create({
       documentId,
       title: title?.trim() || "New conversation",
@@ -62,6 +85,7 @@ export async function POST(request: NextRequest) {
           documentName: document.originalName,
           title: chat.title,
           createdAt: chat.createdAt,
+          updatedAt: chat.updatedAt,
         },
       },
       { status: 201 }

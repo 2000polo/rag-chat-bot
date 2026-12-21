@@ -1,12 +1,13 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/db";
+import { createClient } from "@/lib/supabase/server";
+import { supabase } from "@/lib/supabase";
+
 import Document from "@/models/Document";
 import Chat from "@/models/Chat";
 import Message from "@/models/Messages";
-import { supabase } from "@/lib/supabase";
 
 type RouteContext = {
   params: Promise<{ documentId: string }>;
@@ -16,37 +17,46 @@ export async function DELETE(
   request: NextRequest,
   { params }: RouteContext
 ) {
-
   try {
+    // 1. Authenticate user
+    const authClient = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await authClient.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    // 2. Validate document ID
     const { documentId } = await params;
 
-    // 1. Validate document ID
     if (!mongoose.Types.ObjectId.isValid(documentId)) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Invalid document ID",
-        },
+        { success: false, message: "Invalid document ID" },
         { status: 400 }
       );
     }
 
     await connectDB();
 
-    // 2. Check whether the document exists
-    const document = await Document.findById(documentId);
+    // 3. Verify document ownership
+    const document = await Document.findOne({
+      _id: documentId,
+      userId: user.id,
+    });
 
     if (!document) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Document not found",
-        },
+        { success: false, message: "Document not found" },
         { status: 404 }
       );
     }
 
-    // Prevent deletion while processing
     if (document.status === "processing") {
       return NextResponse.json(
         {
@@ -57,58 +67,63 @@ export async function DELETE(
       );
     }
 
-    // 3. Delete document chunks and embeddings from Supabase
+    // 4. Delete only this user's vectors
     const { error: supabaseError } = await supabase
       .from("document_chunks")
       .delete()
-      .eq("document_id", documentId);
+      .eq("document_id", documentId)
+      .eq("user_id", user.id);
 
     if (supabaseError) {
-      throw new Error(
-        `Failed to delete document vectors: ${supabaseError.message}`
+      console.error("Vector deletion failed:", supabaseError);
+
+      return NextResponse.json(
+        { success: false, message: "Failed to delete document data" },
+        { status: 500 }
       );
     }
 
-    // 4. Delete MongoDB data in a transaction
-    const mongoSession = await mongoose.startSession();
+    // 5. Delete MongoDB data
+    const session = await mongoose.startSession();
 
     try {
-      await mongoSession.withTransaction(async () => {
-        const currentDocument = await Document.findById(
-          documentId
-        ).session(mongoSession);
+      await session.withTransaction(async () => {
+        const currentDocument = await Document.findOne({
+          _id: documentId,
+          userId: user.id,
+        }).session(session);
 
         if (!currentDocument) {
-          return;
+          throw new Error("Document not found");
         }
 
         const chats = await Chat.find({
-          documentId,
+          documentId: currentDocument._id,
         })
           .select("_id")
-          .session(mongoSession);
+          .session(session);
 
         const chatIds = chats.map((chat) => chat._id);
 
         if (chatIds.length > 0) {
           await Message.deleteMany(
             { chatId: { $in: chatIds } },
-            { session: mongoSession }
+            { session }
           );
         }
 
         await Chat.deleteMany(
-          { documentId },
-          { session: mongoSession }
+          { documentId: currentDocument._id },
+          { session }
         );
 
         await Document.deleteOne(
-          { _id: documentId },
-          { session: mongoSession }
+          { _id: currentDocument._id, userId: user.id },
+          { session }
         );
       });
     } finally {
-      await mongoSession.endSession();
+      await session.endSession();
     }
 
     return NextResponse.json({
@@ -123,10 +138,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to delete document",
+        message: "Failed to delete document",
       },
       { status: 500 }
     );

@@ -3,48 +3,165 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/db";
+import { createClient } from "@/lib/supabase/server";
+
 import Chat from "@/models/Chat";
+import Document from "@/models/Document";
 import Message from "@/models/Messages";
 
-type MessageSource = {
-  source: number;
-  chunkId: number;
-  chunkIndex: number | null;
-  startIndex: number | null;
-  similarity: number;
-  content: string;
+type RetrievalMetadata = {
+  semanticRank: number | null;
+  keywordRank: number | null;
+  fusedScore: number;
 };
 
-function isValidSource(value: unknown): value is MessageSource {
+type RawSource = {
+  id?: number;
+  chunkId?: number;
+  content: string;
+  similarity: number;
+  metadata?: {
+    chunkIndex?: number | null;
+    startIndex?: number | null;
+  };
+  source?: number;
+  chunkIndex?: number | null;
+  startIndex?: number | null;
+  retrieval?: RetrievalMetadata;
+};
+
+function normalizeSources(sources: unknown[]) {
+  return sources.map((item, index) => {
+    const source = item as RawSource;
+
+    return {
+      source: source.source ?? index + 1,
+      chunkId: source.chunkId ?? source.id,
+      chunkIndex:
+        source.chunkIndex ?? source.metadata?.chunkIndex ?? null,
+      startIndex:
+        source.startIndex ?? source.metadata?.startIndex ?? null,
+      similarity: source.similarity,
+      content: source.content,
+      ...(source.retrieval && {
+        retrieval: {
+          semanticRank: source.retrieval.semanticRank,
+          keywordRank: source.retrieval.keywordRank,
+          fusedScore: source.retrieval.fusedScore,
+        },
+      }),
+    };
+  });
+}
+
+function isValidSource(value: unknown): value is RawSource {
   if (!value || typeof value !== "object") return false;
 
   const source = value as Record<string, unknown>;
+
+  const chunkId = source.chunkId ?? source.id;
+
+  const metadata =
+    source.metadata && typeof source.metadata === "object"
+      ? (source.metadata as Record<string, unknown>)
+      : {};
+
+  const chunkIndex =
+    source.chunkIndex ?? metadata.chunkIndex ?? null;
+
+  const startIndex =
+    source.startIndex ?? metadata.startIndex ?? null;
 
   const isNullableInteger = (value: unknown) =>
     value === null ||
     (typeof value === "number" && Number.isInteger(value));
 
+  const retrieval = source.retrieval as
+  | Record<string, unknown>
+  | undefined;
+
+  const isValidRetrieval =
+    retrieval === undefined ||
+  (
+    retrieval !== null &&
+    typeof retrieval === "object" &&
+    (
+      retrieval.semanticRank === null ||
+      (typeof retrieval.semanticRank === "number" &&
+        Number.isInteger(retrieval.semanticRank))
+    ) &&
+    (
+      retrieval.keywordRank === null ||
+      (typeof retrieval.keywordRank === "number" &&
+        Number.isInteger(retrieval.keywordRank))
+    ) &&
+    typeof retrieval.fusedScore === "number" &&
+    Number.isFinite(retrieval.fusedScore)
+  );
+
   return (
-    typeof source.source === "number" &&
-    Number.isInteger(source.source) &&
-    typeof source.chunkId === "number" &&
-    Number.isInteger(source.chunkId) &&
-    isNullableInteger(source.chunkIndex) &&
-    isNullableInteger(source.startIndex) &&
+    typeof chunkId === "number" &&
+    Number.isInteger(chunkId) &&
+    typeof source.content === "string" &&
     typeof source.similarity === "number" &&
     Number.isFinite(source.similarity) &&
-    typeof source.content === "string"
+    isNullableInteger(chunkIndex) &&
+    isNullableInteger(startIndex) &&
+    isValidRetrieval
   );
 }
 
+async function authenticateUser() {
+  const authClient = await createClient();
+
+  const {
+    data: { user },
+    error,
+  } = await authClient.auth.getUser();
+
+  if (error || !user) {
+    return null;
+  }
+
+  return user;
+}
+
+async function getOwnedChat(chatId: string, userId: string) {
+  const chat = await Chat.findById(chatId)
+    .select("_id documentId title createdAt updatedAt")
+    .lean();
+
+  if (!chat) return null;
+
+  const document = await Document.findOne({
+    _id: chat.documentId,
+    userId,
+  })
+    .select("_id")
+    .lean();
+
+  if (!document) return null;
+
+  return chat;
+}
+
+// SAVE MESSAGE
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ chatId: string }> }
 ) {
   try {
+    const user = await authenticateUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { chatId } = await params;
 
-    // Validate chat ID
     if (!mongoose.Types.ObjectId.isValid(chatId)) {
       return NextResponse.json(
         { success: false, message: "Invalid chat ID" },
@@ -52,7 +169,6 @@ export async function POST(
       );
     }
 
-    // Parse request body
     let body: Record<string, unknown>;
 
     try {
@@ -66,7 +182,6 @@ export async function POST(
 
     const { role, content, sources } = body;
 
-    // Validate role
     if (role !== "user" && role !== "assistant") {
       return NextResponse.json(
         { success: false, message: "Invalid message role" },
@@ -74,31 +189,21 @@ export async function POST(
       );
     }
 
-    // Validate content
     if (
       typeof content !== "string" ||
-      !content.trim()
+      !content.trim() ||
+      content.length > 20000
     ) {
       return NextResponse.json(
-        { success: false, message: "Message content is required" },
+        { success: false, message: "Invalid message content" },
         { status: 400 }
       );
     }
 
-    if (content.length > 20000) {
-      return NextResponse.json(
-        { success: false, message: "Message is too long" },
-        { status: 400 }
-      );
-    }
-
-    // Validate sources when provided
     if (
       sources !== undefined &&
-      (
-        !Array.isArray(sources) ||
-        !sources.every(isValidSource)
-      )
+      (!Array.isArray(sources) ||
+        !sources.every(isValidSource))
     ) {
       return NextResponse.json(
         { success: false, message: "Invalid source information" },
@@ -108,8 +213,8 @@ export async function POST(
 
     await connectDB();
 
-    // Check whether the chat exists
-    const chat = await Chat.findById(chatId).select("_id");
+    // Verify chat and document ownership
+    const chat = await getOwnedChat(chatId, user.id);
 
     if (!chat) {
       return NextResponse.json(
@@ -118,18 +223,23 @@ export async function POST(
       );
     }
 
-    // Save message
+    // Convert RAG sources to MongoDB schema format
+    const normalizedSources =
+      role === "assistant" && Array.isArray(sources)
+        ? normalizeSources(sources)
+        : [];
+
     const message = await Message.create({
       chatId: chat._id,
       role,
       content: content.trim(),
-      sources: role === "assistant" ? sources ?? [] : [],
+      sources: normalizedSources,
     });
 
     await Chat.findByIdAndUpdate(
-        chatId,
-        { $set: { updatedAt: message.createdAt } },
-        { timestamps: false }
+      chatId,
+      { $set: { updatedAt: message.createdAt } },
+      { timestamps: false }
     );
 
     return NextResponse.json(
@@ -157,71 +267,74 @@ export async function POST(
   }
 }
 
-
+// GET CONVERSATION HISTORY
 export async function GET(
-    request: NextRequest,
-    { params }: { params: Promise<{ chatId: string }> }
+  request: NextRequest,
+  { params }: { params: Promise<{ chatId: string }> }
 ) {
-    try {
-        const { chatId } = await params;
-    
-        // Validate chat ID
-        if (!mongoose.Types.ObjectId.isValid(chatId)) {
-            return NextResponse.json(
-                { success: false, message: "Invalid chat ID" },
-                { status: 400 }
-            );
-        }
-    
-        await connectDB();
-    
-        // Find the conversation
-        const chat = await Chat.findById(chatId)
-            .select("_id title documentId createdAt updatedAt")
-            .lean();
-    
-        if (!chat) {
-            return NextResponse.json(
-                { success: false, message: "Chat not found" },
-                { status: 404 }
-            );
-        }
-    
-        // Retrieve messages in chronological order
-        const messages = await Message.find({
-            chatId: chat._id,
-        })
-            .sort({ createdAt: 1, _id: 1 })
-            .lean();
-    
-        // Format response
-        const formattedMessages = messages.map((message) => ({
-            id: message._id.toString(),
-            chatId: message.chatId.toString(),
-            role: message.role,
-            content: message.content,
-            sources: message.sources ?? [],
-            createdAt: message.createdAt,
-        }));
-    
-        return NextResponse.json({
-            success: true,
-            chat: {
-                id: chat._id.toString(),
-                title: chat.title,
-                documentId: chat.documentId.toString(),
-                createdAt: chat.createdAt,
-                updatedAt: chat.updatedAt,
-            },
-            messages: formattedMessages,
-        });
-    } catch (error) {
-      console.error("Message retrieval failed:", error);
-  
+  try {
+    const user = await authenticateUser();
+
+    if (!user) {
       return NextResponse.json(
-        { success: false, message: "Failed to retrieve messages" },
-        { status: 500 }
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
       );
     }
+
+    const { chatId } = await params;
+
+    if (!mongoose.Types.ObjectId.isValid(chatId)) {
+      return NextResponse.json(
+        { success: false, message: "Invalid chat ID" },
+        { status: 400 }
+      );
+    }
+
+    await connectDB();
+
+    // Verify chat and document ownership
+    const chat = await getOwnedChat(chatId, user.id);
+
+    if (!chat) {
+      return NextResponse.json(
+        { success: false, message: "Chat not found" },
+        { status: 404 }
+      );
+    }
+
+    const messages = await Message.find({
+      chatId: chat._id,
+    })
+      .sort({ createdAt: 1, _id: 1 })
+      .lean();
+
+    const formattedMessages = messages.map((message) => ({
+      id: message._id.toString(),
+      chatId: message.chatId.toString(),
+      role: message.role,
+      content: message.content,
+      sources: message.sources ?? [],
+      createdAt: message.createdAt,
+    }));
+
+    return NextResponse.json({
+      success: true,
+      chat: {
+        id: chat._id.toString(),
+        title: chat.title,
+        documentId: chat.documentId.toString(),
+        createdAt: chat.createdAt,
+        updatedAt: chat.updatedAt,
+      },
+      messages: formattedMessages,
+    });
+  } catch (error) {
+    console.error("Message retrieval failed:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Failed to retrieve messages" },
+      { status: 500 }
+    );
+  }
 }
-  

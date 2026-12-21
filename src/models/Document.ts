@@ -3,6 +3,11 @@ import mongoose, { Schema, model, models } from "mongoose";
 
 const DocumentSchema = new Schema(
   {
+    userId: {
+      type: String,
+      required: true,
+      index: true,
+    },
     filename: { type: String, required: true },
     originalName: { type: String, required: true },
     mimeType: { type: String, required: true },
@@ -14,8 +19,8 @@ const DocumentSchema = new Schema(
     },
     chunkCount: { type: Number, default: 0 },
     extractedText: {
-        type: String,
-        default: "",
+      type: String,
+      default: "",
     },
   },
   { timestamps: true }

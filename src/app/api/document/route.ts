@@ -1,17 +1,31 @@
-
 import { NextResponse } from "next/server";
+
 import { connectDB } from "@/lib/db";
+import { createClient } from "@/lib/supabase/server";
 import Document from "@/models/Document";
 
 export async function GET() {
   try {
+    // 1. Authenticate user
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     await connectDB();
 
-    // - .select() — Retrieves only the fields we need.
-    // - .sort({ createdAt: -1 }) — Shows newest documents first.
-    // - .lean() — Returns plain JavaScript objects instead of full Mongoose documents, which is useful for read-only queries.
-
-    const documents = await Document.find()
+    // 2. Fetch only this user's documents
+    const documents = await Document.find({
+      userId: user.id,
+    })
       .select(
         "originalName mimeType size status chunkCount createdAt"
       )

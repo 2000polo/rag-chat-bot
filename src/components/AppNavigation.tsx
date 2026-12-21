@@ -10,6 +10,7 @@ import {
   Files,
   MessageSquare,
 } from "lucide-react";
+import LogoutButton from "./auth/LogoutButton";
 
 export const navigationItems = [
   {
@@ -96,8 +97,11 @@ export default function AppNavigation() {
         </nav>
 
         {/* Footer */}
-        <div className="mt-auto flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 text-xs font-semibold text-violet-400">
-          DT
+        <div className="mt-auto flex flex-col items-center gap-3">
+          <LogoutButton compact />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 text-xs font-semibold text-violet-400">
+            DT
+          </div>
         </div>
       </aside>
 
@@ -154,7 +158,7 @@ export default function AppNavigation() {
             <span className="font-semibold text-white">DocTalk AI</span>
           </Link>
 
-          <span className="text-xs text-zinc-500">Workspace</span>
+          <LogoutButton compact />
         </header>
       )}
 

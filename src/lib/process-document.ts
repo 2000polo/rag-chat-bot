@@ -1,4 +1,3 @@
-
 import { connectDB } from "@/lib/db";
 import Document from "@/models/Document";
 import { splitText } from "@/lib/chunk-text";
@@ -8,10 +7,17 @@ import { supabase } from "@/lib/supabase";
 const CHUNK_BATCH_SIZE = 100;
 const EMBEDDING_BATCH_SIZE = 5;
 
-export async function processDocument(documentId: string) {
+export async function processDocument(
+  documentId: string,
+  userId: string
+) {
   await connectDB();
 
-  const document = await Document.findById(documentId);
+  // Verify document ownership
+  const document = await Document.findOne({
+    _id: documentId,
+    userId,
+  });
 
   if (!document) {
     throw new Error("Document not found");
@@ -21,31 +27,32 @@ export async function processDocument(documentId: string) {
   await document.save();
 
   try {
-    // 1. Validate extracted text
     const extractedText = document.extractedText?.trim();
 
     if (!extractedText) {
       throw new Error("Document has no extracted text");
     }
 
-    // 2. Split extracted text into chunks
+    // Split text into chunks
     const chunks = await splitText(extractedText);
 
     if (chunks.length === 0) {
       throw new Error("No chunks generated from document");
     }
 
-    // 3. Remove previous chunks if this document is reprocessed
+    // Remove previous chunks belonging to this user and document
     const { error: deleteError } = await supabase
       .from("document_chunks")
       .delete()
-      .eq("document_id", documentId);
+      .eq("document_id", documentId)
+      .eq("user_id", userId);
 
     if (deleteError) throw deleteError;
 
-    // 4. Prepare chunk records
+    // Prepare chunk records
     const chunkRecords = chunks.map((chunk) => ({
       document_id: documentId,
+      user_id: userId,
       content: chunk.content,
       metadata: {
         chunkIndex: chunk.index,
@@ -53,7 +60,7 @@ export async function processDocument(documentId: string) {
       },
     }));
 
-    // 5. Insert chunks in batches
+    // Insert chunks in batches
     for (
       let i = 0;
       i < chunkRecords.length;
@@ -71,12 +78,13 @@ export async function processDocument(documentId: string) {
       if (error) throw error;
     }
 
-    // 6. Fetch inserted chunks
+    // Fetch inserted chunks
     const { data: storedChunks, error: fetchError } =
       await supabase
         .from("document_chunks")
         .select("id, content")
         .eq("document_id", documentId)
+        .eq("user_id", userId)
         .order("id", { ascending: true });
 
     if (fetchError) throw fetchError;
@@ -88,7 +96,7 @@ export async function processDocument(documentId: string) {
       throw new Error("Stored chunk count does not match");
     }
 
-    // 7. Generate and save embeddings in batches
+    // Generate embeddings in batches
     let processedChunks = 0;
 
     for (
@@ -111,7 +119,9 @@ export async function processDocument(documentId: string) {
           const { error } = await supabase
             .from("document_chunks")
             .update({ embedding })
-            .eq("id", chunk.id);
+            .eq("id", chunk.id)
+            .eq("document_id", documentId)
+            .eq("user_id", userId);
 
           if (error) throw error;
         })
@@ -128,7 +138,7 @@ export async function processDocument(documentId: string) {
       processedChunks += batch.length;
     }
 
-    // 8. Mark document ready only after all embeddings succeed
+    // Mark document ready
     document.chunkCount = chunks.length;
     document.status = "ready";
     await document.save();
@@ -141,11 +151,12 @@ export async function processDocument(documentId: string) {
   } catch (error) {
     console.error("Document processing failed:", error);
 
-    // Clean up incomplete processing results
+    // Clean up incomplete chunks
     const { error: cleanupError } = await supabase
       .from("document_chunks")
       .delete()
-      .eq("document_id", documentId);
+      .eq("document_id", documentId)
+      .eq("user_id", userId);
 
     if (cleanupError) {
       console.error("Chunk cleanup failed:", cleanupError);
