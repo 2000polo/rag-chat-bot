@@ -75,7 +75,7 @@ export default function ChatContent() {
     }
 
     async function saveMessage(
-        activeChatId: string,
+        activeChatId: string | null,
         payload: {
           role: "user" | "assistant";
           content: string;

@@ -90,12 +90,19 @@ export async function POST(request: NextRequest) {
       success: true,
       question: question.trim(),
       totalMatches: matches?.length || 0,
-      results: (matches || []).map((match) => ({
-        chunkId: match.id,
-        content: match.content,
-        metadata: match.metadata,
-        similarity: match.similarity,
-      })),
+      results: (matches || []).map(
+        (match: {
+          id: number;
+          content: string;
+          metadata: Record<string, unknown> | null;
+          similarity: number;
+        }) => ({
+          chunkId: match.id,
+          content: match.content,
+          metadata: match.metadata,
+          similarity: match.similarity,
+        })
+      ),
     });
   } catch (error) {
     console.error("Semantic search failed:", error);
